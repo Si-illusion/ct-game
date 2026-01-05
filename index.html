@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Jump vs Enemies</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+body { 
+  background:black; 
+  text-align:center; 
+  color:white;
+  margin: 0;
+  padding: 0;
+  font-family: Arial, sans-serif;
+  overflow: hidden;
+}
+
+canvas { 
+  background:#222; 
+  display:block; 
+  margin:auto;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+#gameContainer {
+  width: 100%;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+#startScreen {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
+  width: 100%;
+  background: black;
+  z-index: 10;
+}
+
+#startScreen h1 {
+  font-size: 3em;
+  margin-bottom: 20px;
+}
+
+#startScreen button {
+  font-size: 1.5em;
+  padding: 15px 40px;
+  background: #4CAF50;
+  color: white;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+  margin-top: 20px;
+}
+
+#startScreen button:hover {
+  background: #45a049;
+}
+
+#mobilePrompt {
+  display: none;
+}
+
+#restartButton {
+  display: none;
+  font-size: 1.5em;
+  padding: 15px 40px;
+  background: #4CAF50;
+  color: white;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+  margin-top: 20px;
+}
+
+#restartButton:hover {
+  background: #45a049;
+}
+
+#shootButton {
+  display: none;
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  font-size: 1.2em;
+  padding: 15px 30px;
+  background: #FF6B6B;
+  color: white;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+  z-index: 5;
+}
+
+#shootButton:active {
+  background: #FF5252;
+}
+</style>
+</head>
+<body>
+
+<div id="mobilePrompt" style="display: none;"></div>
+
+<div id="startScreen">
+  <h1>🎮 Jump & Survive</h1>
+  <button onclick="startGame()">START GAME</button>
+  <p style="font-size: 0.8em; margin-top: 30px;">Desktop: SPACE = Jump | ENTER = Shoot<br>Mobile: Tap = Jump | Shoot Button = Shoot</p>
+</div>
+
+<div id="gameContainer" style="display: none;">
+  <canvas id="game" width="800" height="300"></canvas>
+  <button id="shootButton" ontouchstart="shootBullet()" ontouchend="releaseBullet()">SHOOT</button>
+  <button id="restartButton" onclick="restartGame()">RESTART GAME</button>
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const gameContainer = document.getElementById("gameContainer");
+const startScreen = document.getElementById("startScreen");
+const mobilePrompt = document.getElementById("mobilePrompt");
+const restartButton = document.getElementById("restartButton");
+const shootButton = document.getElementById("shootButton");
+
+let level = 1;
+let gameState = "PLAY";
+let gravity = 0.6;
+let isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+let gameStarted = false;
+
+// Images
+const playerImg = new Image(); playerImg.src = "images/player.png";
+const bossImg = new Image(); bossImg.src = "images/boss.png";
+
+const enemyImgs = [];
+for (let i = 1; i <= 5; i++) {
+  const img = new Image();
+  img.src = `images/enemy${i}.png`;
+  enemyImgs.push(img);
+}
+
+// Sounds
+const enemySounds = [];
+for (let i = 1; i <= 5; i++) {
+  enemySounds.push(new Audio(`sounds/enemy${i}.mp3`));
+}
+const bossShootSound = new Audio("sounds/bossShoot.wav");
+
+// Player
+const player = {
+  x: 60, y: 190, w: 60, h: 60,
+  dy: 0, jumping: false,
+  bullets: []
+};
+
+// Enemy
+let enemy = {
+  x: 800, y: 210, w: 50, h: 50,
+  speed: 5,
+  type: 0
+};
+
+// Boss
+const boss = {
+  x: 660, y: 160, w: 100, h: 100,
+  hits: 0,
+  bullets: []
+};
+
+// Start Game Function
+function startGame() {
+  gameStarted = true;
+  startScreen.style.display = "none";
+  gameContainer.style.display = "flex";
+  resetGame();
+  update();
+}
+
+// Restart Game Function
+function restartGame() {
+  level = 1;
+  gameState = "PLAY";
+  player.x = 60;
+  player.y = 190;
+  player.dy = 0;
+  player.jumping = false;
+  player.bullets = [];
+  boss.hits = 0;
+  boss.bullets = [];
+  restartButton.style.display = "none";
+  shootButton.style.display = "none";
+  spawnEnemy();
+  update();
+}
+
+// Reset Game Function
+function resetGame() {
+  level = 1;
+  gameState = "PLAY";
+  player.x = 60;
+  player.y = 190;
+  player.dy = 0;
+  player.jumping = false;
+  player.bullets = [];
+  boss.hits = 0;
+  boss.bullets = [];
+  spawnEnemy();
+}
+
+// Mobile Shoot Function
+let isHoldingShoot = false;
+function shootBullet() {
+  isHoldingShoot = true;
+}
+function releaseBullet() {
+  isHoldingShoot = false;
+}
+
+// Controls
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" && !player.jumping && gameState === "PLAY") {
+    player.dy = -12;
+    player.jumping = true;
+  }
+  if (e.code === "Space" && !player.jumping && gameState === "BOSS") {
+    player.dy = -12;
+    player.jumping = true;
+  }
+  if (e.code === "Enter" && gameState === "BOSS") {
+    player.bullets.push({ x: player.x + 40, y: player.y + 20 });
+  }
+});
+
+// Mobile tap to jump
+canvas.addEventListener("touchstart", e => {
+  if (gameState !== "GAMEOVER" && gameState !== "WIN" && !player.jumping) {
+    player.dy = -12;
+    player.jumping = true;
+  }
+});
+
+// Mobile shoot
+game.addEventListener("touchstart", () => {
+  if (gameState === "BOSS" && isHoldingShoot) {
+    player.bullets.push({ x: player.x + 40, y: player.y + 20 });
+  }
+}, { passive: true });
+
+// Collision
+function collide(a,b){
+  return a.x < b.x+b.w && a.x+a.w > b.x &&
+         a.y < b.y+b.h && a.y+a.h > b.y;
+}
+
+// Reset Enemy
+function spawnEnemy() {
+  enemy.x = 800;
+  if (level <= 5) enemy.type = level - 1;
+  else enemy.type = Math.floor(Math.random() * 5);
+  enemy.speed = 4 + level;
+}
+
+// Game Loop
+function update() {
+  ctx.clearRect(0,0,800,300);
+
+  // Player Physics
+  player.dy += gravity;
+  player.y += player.dy;
+  if (player.y >= 190) {
+    player.y = 190;
+    player.dy = 0;
+    player.jumping = false;
+  }
+  ctx.drawImage(playerImg, player.x, player.y, player.w, player.h);
+
+  // Enemy Levels
+  if (gameState === "PLAY") {
+    enemy.x -= enemy.speed;
+    ctx.drawImage(enemyImgs[enemy.type], enemy.x, enemy.y, enemy.w, enemy.h);
+
+    if (collide(player, enemy)) {
+      enemySounds[enemy.type].play();
+      gameState = "GAMEOVER";
+    }
+
+    if (enemy.x < -50) {
+      level++;
+      if (level > 10) gameState = "BOSS";
+      spawnEnemy();
+    }
+  }
+
+  // Boss Level
+  if (gameState === "BOSS") {
+    shootButton.style.display = "block";
+    ctx.drawImage(bossImg, boss.x, boss.y, boss.w, boss.h);
+
+    if (Math.random() < 0.02) {
+      boss.bullets.push({ x: boss.x, y: boss.y + 40 });
+      bossShootSound.play();
+    }
+
+    boss.bullets.forEach(b => {
+      b.x -= 6;
+      ctx.fillRect(b.x, b.y, 10, 5);
+      if (collide(player,{...b,w:10,h:5})) gameState="GAMEOVER";
+    });
+
+    player.bullets.forEach(b => {
+      b.x += 8;
+      ctx.fillRect(b.x,b.y,10,5);
+      if (collide(boss,{...b,w:10,h:5})) { boss.hits++; }
+    });
+
+    if (boss.hits >= 15) gameState="WIN";
+
+    // Mobile continuous shoot
+    if (isHoldingShoot && Math.random() < 0.3) {
+      player.bullets.push({ x: player.x + 40, y: player.y + 20 });
+    }
+  }
+
+  // UI
+  ctx.fillStyle = "white";
+  ctx.font = "bold 24px Arial";
+  ctx.fillText("Level: " + level, 10, 30);
+
+  if (gameState === "GAMEOVER") {
+    ctx.font = "bold 60px Arial";
+    ctx.fillText("GAME OVER", 400, 150);
+    restartButton.style.display = "block";
+    shootButton.style.display = "none";
+  }
+  
+  if (gameState === "WIN") {
+    ctx.font = "bold 60px Arial";
+    ctx.fillText("YOU WIN!", 400, 150);
+    restartButton.style.display = "block";
+    shootButton.style.display = "none";
+  }
+
+  if (gameState !== "GAMEOVER" && gameState !== "WIN") {
+    requestAnimationFrame(update);
+  }
+}
+
+spawnEnemy();
+</script>
+
+</body>
+</html>
